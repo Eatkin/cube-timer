@@ -4,7 +4,9 @@ utils.py — display formatting helpers
 
 
 def fmt_time(ms: int | float) -> str:
-    """Format milliseconds as M:SS.ss or SS.ss."""
+    """Format milliseconds as M:SS.ss or SS.ss. Infinity means DNF."""
+    if ms == float("inf"):
+        return "DNF"
     s = ms / 1000
     if s < 60:
         return f"{s:.2f}"

@@ -26,7 +26,11 @@ def _load_df(puzzle_key: str):
     if df.empty:
         return None
     df = df.sort_values("timestamp").reset_index(drop=True)
-    df["time_s"] = df["time_ms"] / 1000
+    if "dnf" not in df.columns:
+        df["dnf"] = 0
+    df["dnf"] = df["dnf"].fillna(0).astype(int).astype(bool)
+    # DNF counts as infinity for rolling averages
+    df["eff_ms"] = df["time_ms"].astype(float).where(~df["dnf"], float("inf"))
 
     def trimmed_avg(series):
         if len(series) < 3:
@@ -34,13 +38,23 @@ def _load_df(puzzle_key: str):
         s = sorted(series)
         return sum(s[1:-1]) / (len(s) - 2)
 
+    # pandas rolling() turns any window containing inf into NaN, so slice by hand
+    eff = df["eff_ms"].tolist()
     for n in (5, 12, 50, 100):
-        df[f"ao{n}"] = df["time_ms"].rolling(n).apply(trimmed_avg, raw=True)
+        df[f"ao{n}"] = [
+            trimmed_avg(eff[i - n + 1 : i + 1]) if i >= n - 1 else None
+            for i in range(len(eff))
+        ]
+    df["mo3"] = [
+        sum(eff[i - 2 : i + 1]) / 3 if i >= 2 else None for i in range(len(eff))
+    ]
 
     return df
 
 
-def _draw_stats(stdscr, puzzle_key: str, puzzle_label: str) -> None:
+def _draw_stats(
+    stdscr, puzzle_key: str, puzzle_label: str, blind: bool = False
+) -> None:
     stdscr.erase()
     h, w = stdscr.getmaxyx()
     curses.curs_set(0)
@@ -73,15 +87,28 @@ def _draw_stats(stdscr, puzzle_key: str, puzzle_label: str) -> None:
     row = 2
 
     # Summary line
-    best = fmt_time(df["time_ms"].min())
-    worst = fmt_time(df["time_ms"].max())
-    mean = fmt_time(df["time_ms"].mean())
+    valid = df.loc[~df["dnf"], "time_ms"]
     count = len(df)
-    center(row, f"solves: {count}   best: {best}   worst: {worst}   mean: {mean}")
+    dnfs = int(df["dnf"].sum())
+    if valid.empty:
+        center(row, f"solves: {count}   dnfs: {dnfs}")
+    else:
+        best = fmt_time(valid.min())
+        worst = fmt_time(valid.max())
+        mean = fmt_time(valid.mean())
+        dnf_part = f"   dnfs: {dnfs}" if dnfs else ""
+        if blind:
+            dnf_part += f"   dnf rate: {dnfs / count:.0%}"
+        center(
+            row,
+            f"solves: {count}{dnf_part}   best: {best}   worst: {worst}   mean: {mean}",
+        )
     row += 2
 
     # Current rolling averages (last window)
     ao_labels = [(5, "ao5"), (12, "ao12"), (50, "ao50"), (100, "ao100")]
+    if blind:
+        ao_labels.insert(0, (3, "mo3"))
     ao_parts = []
     for n, col in ao_labels:
         val = df[col].dropna().iloc[-1] if not df[col].dropna().empty else None
@@ -105,7 +132,7 @@ def _draw_stats(stdscr, puzzle_key: str, puzzle_label: str) -> None:
     tail = df.tail(available_rows)
     for i, (_, r) in enumerate(tail.iterrows()):
         idx = int(r.name) + 1
-        t = fmt_time(r["time_ms"])
+        t = "DNF" if r["dnf"] else fmt_time(r["time_ms"])
         ao5 = fmt_time(r["ao5"]) if pd.notna(r["ao5"]) else "—"
         ao12 = fmt_time(r["ao12"]) if pd.notna(r["ao12"]) else "—"
         ts = str(r["timestamp"])[:19]
@@ -116,9 +143,11 @@ def _draw_stats(stdscr, puzzle_key: str, puzzle_label: str) -> None:
     stdscr.refresh()
 
 
-def show_stats(stdscr, puzzle_key: str, puzzle_label: str) -> None:
+def show_stats(
+    stdscr, puzzle_key: str, puzzle_label: str, blind: bool = False
+) -> None:
     """Block until any key pressed, drawing the stats screen."""
-    _draw_stats(stdscr, puzzle_key, puzzle_label)
+    _draw_stats(stdscr, puzzle_key, puzzle_label, blind)
     stdscr.nodelay(False)
     stdscr.getch()
     stdscr.nodelay(True)

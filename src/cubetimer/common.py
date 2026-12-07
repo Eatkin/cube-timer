@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 RECORDS_FILE = Path.home() / ".cubetimer.csv"
-CSV_FIELDS = ["timestamp", "puzzle", "time_ms", "scramble"]
+CSV_FIELDS = ["timestamp", "puzzle", "time_ms", "scramble", "dnf"]
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,8 @@ class Puzzle:
     key: str  # internal key used in CSV
     label: str  # display name
     scramble_fn: Callable[[], str]
+    hide_by_default: bool = False  # hide timer + inline stats while solving
+    blind: bool = False  # show mo3 + DNF rate
 
 
 @dataclass(frozen=True)
@@ -47,9 +49,25 @@ def _load_puzzles() -> list[Puzzle]:
         Puzzle("3x3", "3x3x3", s3.get_WCA_scramble),
         Puzzle("4x4", "4x4x4", s4.get_WCA_scramble),
         Puzzle("3x3-feet", "3x3x3 (Feet)", s3.get_WCA_scramble),
-        Puzzle("3x3-yellow-face", "3x3x3 (Yellow Face First)", s3.get_WCA_scramble),
+        Puzzle("3x3-colour-neutral", "3x3x3 (Colour neutral)", s3.get_WCA_scramble),
         Puzzle("3x3-one-hand", "3x3x3 (One Handed)", s3.get_WCA_scramble),
+        Puzzle(
+            "3x3-no-pressure",
+            "3x3x3 (No Pressure)",
+            s3.get_WCA_scramble,
+            hide_by_default=True,
+        ),
         Puzzle("mirror", "Mirror Cube (3x3)", s3.get_WCA_scramble),
+        Puzzle("3bld", "3x3x3 Blindfolded (Full)", s3.get_3BLD_scramble, blind=True),
+        Puzzle(
+            "3bld-edges", "3x3x3 Blindfolded (Edges)", s3.get_edges_scramble, blind=True
+        ),
+        Puzzle(
+            "3bld-corners",
+            "3x3x3 Blindfolded (Corners)",
+            s3.get_corners_scramble,
+            blind=True,
+        ),
         # --- full WCA roster ---
         Puzzle("2x2", "2x2x2", s2.get_WCA_scramble),
         Puzzle("5x5", "5x5x5", s5.get_WCA_scramble),
@@ -71,6 +89,7 @@ def _load_training_modes() -> list[TrainingMode]:
     import pyTwistyScrambler.scrambler333 as s3
 
     return [
+        TrainingMode("cross", "Cross", lambda: s3.get_easy_cross_scramble(4)),
         TrainingMode("ll", "Last Layer", s3.get_LL_scramble),
         TrainingMode("pll", "PLL", s3.get_ZBLL_scramble),
         TrainingMode("f2l", "F2L", s3.get_F2L_scramble),

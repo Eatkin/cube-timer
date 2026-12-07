@@ -12,6 +12,8 @@ from .common import Puzzle
 from .common import TrainingMode
 from .records import compute_stats
 from .records import delete_last_record
+from .records import is_dnf
+from .records import toggle_last_dnf
 from .records import load_records
 from .records import save_record
 from .stats_view import show_stats
@@ -129,7 +131,12 @@ def _draw_timer(stdscr, state: dict) -> None:
         display = "??" if hidden else fmt_time(elapsed)
     else:
         ms = state["last_time"]
-        display = fmt_time(ms) if ms is not None else "0.00"
+        if hidden and ms is not None:
+            display = "??"
+        elif ms is not None and state["last_dnf"]:
+            display = f"DNF ({fmt_time(ms)})"
+        else:
+            display = fmt_time(ms) if ms is not None else "0.00"
         attr = curses.A_BOLD if phase == "stopped" else curses.A_DIM
 
     center(timer_row, f"  {display}  ", attr)
@@ -138,11 +145,22 @@ def _draw_timer(stdscr, state: dict) -> None:
     stats = state["stats"]
     stats_row = timer_row + 2
     if stats.get("count", 0) > 0:
-        parts = [f"solves: {stats['count']}", f"best: {fmt_time(stats['best'])}"]
-        if stats.get("ao5"):
-            parts.append(f"ao5: {fmt_time(int(stats['ao5']))}")
-        if stats.get("ao12"):
-            parts.append(f"ao12: {fmt_time(int(stats['ao12']))}")
+        if hidden:
+            parts = [f"solves: {stats['count']}"]
+        else:
+            parts = [f"solves: {stats['count']}"]
+            if stats.get("dnfs"):
+                parts.append(f"dnfs: {stats['dnfs']}")
+            if stats.get("best") is not None:
+                parts.append(f"best: {fmt_time(stats['best'])}")
+            if puzzle.blind:
+                if stats.get("mo3") is not None:
+                    parts.append(f"mo3: {fmt_time(stats['mo3'])}")
+                parts.append(f"dnf rate: {stats['dnf_rate']:.0%}")
+            if stats.get("ao5") is not None:
+                parts.append(f"ao5: {fmt_time(stats['ao5'])}")
+            if stats.get("ao12") is not None:
+                parts.append(f"ao12: {fmt_time(stats['ao12'])}")
         center(stats_row, "  ".join(parts))
 
     # Message
@@ -157,7 +175,7 @@ def _draw_timer(stdscr, state: dict) -> None:
     elif phase == "running":
         hint = "SPACE stop"
     else:
-        hint = f"SPACE next  |  p puzzle  |  t {training_label}  |  s stats  |  h {timer_label}  |  d del  |  q quit"
+        hint = f"SPACE next  |  x dnf  |  p puzzle  |  t {training_label}  |  s stats  |  h {timer_label}  |  d del  |  q quit"
     center(h - 1, hint, curses.A_DIM)
 
     stdscr.refresh()
@@ -180,9 +198,10 @@ def run_timer(stdscr) -> None:
         "scramble": puzzle.scramble_fn(),
         "start": None,
         "last_time": None,
+        "last_dnf": False,
         "stats": compute_stats(records),
         "message": None,
-        "timer_hidden": False,
+        "timer_hidden": puzzle.hide_by_default,
     }
 
     while True:
@@ -204,6 +223,7 @@ def run_timer(stdscr) -> None:
             elif state["phase"] == "running":
                 elapsed_ms = int((time.perf_counter() - state["start"]) * 1000)
                 state["last_time"] = elapsed_ms
+                state["last_dnf"] = False
                 state["phase"] = "stopped"
                 csv_key = _csv_key(state["puzzle"], state["training"])
                 save_record(csv_key, state["scramble"], elapsed_ms)
@@ -215,6 +235,16 @@ def run_timer(stdscr) -> None:
                 state["scramble"] = scramble_fn()
                 state["phase"] = "idle"
 
+        elif key in (ord("x"), ord("X")):
+            if state["phase"] == "stopped":
+                csv_key = _csv_key(state["puzzle"], state["training"])
+                new_state = toggle_last_dnf(csv_key)
+                if new_state is not None:
+                    state["last_dnf"] = new_state
+                    records = load_records(csv_key)
+                    state["stats"] = compute_stats(records)
+                    state["message"] = "marked DNF" if new_state else "DNF removed"
+
         elif key in (ord("p"), ord("P")):
             if state["phase"] != "running":
                 new_key = select_puzzle(stdscr, state["puzzle"].key)
@@ -223,6 +253,8 @@ def run_timer(stdscr) -> None:
                 state["scramble"] = state["puzzle"].scramble_fn()
                 state["phase"] = "idle"
                 state["last_time"] = None
+                state["last_dnf"] = False
+                state["timer_hidden"] = state["puzzle"].hide_by_default
                 records = load_records(new_key)
                 state["stats"] = compute_stats(records)
                 stdscr.timeout(50)
@@ -243,6 +275,8 @@ def run_timer(stdscr) -> None:
                     state["scramble"] = scramble_fn()
                     state["phase"] = "idle"
                     state["last_time"] = None
+                    state["last_dnf"] = False
+                    state["timer_hidden"] = state["puzzle"].hide_by_default
                     csv_key = _csv_key(state["puzzle"], state["training"])
                     records = load_records(csv_key)
                     state["stats"] = compute_stats(records)
@@ -252,7 +286,10 @@ def run_timer(stdscr) -> None:
             if state["phase"] != "running":
                 csv_key = _csv_key(state["puzzle"], state["training"])
                 show_stats(
-                    stdscr, csv_key, _header(puzzle, state["training"]).strip("[ ]")
+                    stdscr,
+                    csv_key,
+                    _header(state["puzzle"], state["training"]).strip("[ ]"),
+                    blind=state["puzzle"].blind,
                 )
 
         elif key in (ord("d"), ord("D")):
@@ -262,7 +299,11 @@ def run_timer(stdscr) -> None:
                 if removed:
                     records = load_records(csv_key)
                     state["stats"] = compute_stats(records)
-                    state["message"] = f"deleted: {fmt_time(int(removed['time_ms']))}"
+                    state["message"] = (
+                        "deleted: DNF"
+                        if is_dnf(removed)
+                        else f"deleted: {fmt_time(int(removed['time_ms']))}"
+                    )
                 else:
                     state["message"] = "nothing to delete"
 
