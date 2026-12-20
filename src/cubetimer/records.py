@@ -6,10 +6,14 @@ import csv
 from datetime import datetime
 
 from .common import CSV_FIELDS
+from .common import DNF
 from .common import RECORDS_FILE
 
 
-DNF = float("inf")
+_INF = float("inf")  # a DNF's effective time
+
+# Puzzle keys that have been renamed: old -> new
+_RENAMED_KEYS = {"3x3:bld-edges": "3bld-edges", "3x3:bld-corners": "3bld-corners"}
 
 
 # ---------------------------------------------------------------------------
@@ -18,7 +22,7 @@ DNF = float("inf")
 
 
 def is_dnf(record: dict) -> bool:
-    return record.get("dnf") == "1"
+    return record.get("penalty") == DNF
 
 
 def _write_all(rows: list[dict]) -> None:
@@ -28,15 +32,22 @@ def _write_all(rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def _migrate_schema() -> None:
-    """Rewrite a pre-DNF CSV so its header includes the dnf column."""
+def migrate_schema() -> None:
+    """Rewrite a CSV written by an older version: current header, penalty column
+    (older files had none, or a dnf=1/0 column), and renamed puzzle keys."""
     if not RECORDS_FILE.exists():
         return
     with open(RECORDS_FILE, newline="") as f:
         reader = csv.DictReader(f)
-        if reader.fieldnames is None or "dnf" in reader.fieldnames:
-            return
         rows = list(reader)
+    if reader.fieldnames == CSV_FIELDS and not any(
+        r.get("puzzle") in _RENAMED_KEYS for r in rows
+    ):
+        return
+    for r in rows:
+        legacy_dnf = r.pop("dnf", None) == "1"
+        r["penalty"] = DNF if legacy_dnf or r.get("penalty") == DNF else ""
+        r["puzzle"] = _RENAMED_KEYS.get(r["puzzle"], r["puzzle"])
     _write_all(rows)
 
 
@@ -54,7 +65,7 @@ def load_records(puzzle_key: str | None = None) -> list[dict]:
 def save_record(
     puzzle_key: str, scramble: str, elapsed_ms: int, dnf: bool = False
 ) -> None:
-    _migrate_schema()
+    migrate_schema()
     exists = RECORDS_FILE.exists()
     with open(RECORDS_FILE, "a", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
@@ -66,7 +77,7 @@ def save_record(
                 "puzzle": puzzle_key,
                 "time_ms": elapsed_ms,
                 "scramble": scramble,
-                "dnf": "1" if dnf else "0",
+                "penalty": DNF if dnf else "",
             }
         )
 
@@ -89,16 +100,17 @@ def delete_last_record(puzzle_key: str) -> dict | None:
     return removed
 
 
-def toggle_last_dnf(puzzle_key: str) -> bool | None:
-    """Flip DNF on the most recent record. Returns the new state, or None if no record."""
+def toggle_dnf_last_record(puzzle_key: str) -> dict | None:
+    """Toggle DNF on the most recent record for the given puzzle. Returns updated row or None."""
+    migrate_schema()
     all_records = load_records()
     idx = _last_index(all_records, puzzle_key)
     if idx is None:
         return None
-    new_state = not is_dnf(all_records[idx])
-    all_records[idx]["dnf"] = "1" if new_state else "0"
+    row = all_records[idx]
+    row["penalty"] = "" if is_dnf(row) else DNF
     _write_all(all_records)
-    return new_state
+    return row
 
 
 # ---------------------------------------------------------------------------
@@ -127,8 +139,8 @@ def compute_stats(records: list[dict]) -> dict:
         return {"count": 0}
 
     # DNF solves are inf for averages, excluded from best/worst/mean
-    times = [DNF if is_dnf(r) else int(r["time_ms"]) for r in records]
-    valid = [t for t in times if t != DNF]
+    times = [_INF if is_dnf(r) else int(r["time_ms"]) for r in records]
+    valid = [t for t in times if t != _INF]
 
     count = len(times)
     return {

@@ -8,7 +8,8 @@ from pathlib import Path
 
 
 RECORDS_FILE = Path.home() / ".cubetimer.csv"
-CSV_FIELDS = ["timestamp", "puzzle", "time_ms", "scramble", "dnf"]
+CSV_FIELDS = ["timestamp", "puzzle", "time_ms", "scramble", "penalty"]
+DNF = "DNF"  # value of the penalty column for a failed solve
 
 
 @dataclass(frozen=True)
@@ -32,17 +33,17 @@ def _load_puzzles() -> list[Puzzle]:
     Ordered list of puzzles. Ed's puzzles first, then full WCA roster.
     mirror cube is a 3x3 alias.
     """
-    import pyTwistyScrambler.clockScrambler as clock
-    import pyTwistyScrambler.megaminxScrambler as mega
-    import pyTwistyScrambler.pyraminxScrambler as pyra
     import pyTwistyScrambler.scrambler222 as s2
     import pyTwistyScrambler.scrambler333 as s3
     import pyTwistyScrambler.scrambler444 as s4
     import pyTwistyScrambler.scrambler555 as s5
     import pyTwistyScrambler.scrambler666 as s6
     import pyTwistyScrambler.scrambler777 as s7
-    import pyTwistyScrambler.skewbScrambler as skewb
-    import pyTwistyScrambler.squareOneScrambler as sq1
+    from pyTwistyScrambler import clockScrambler
+    from pyTwistyScrambler import megaminxScrambler
+    from pyTwistyScrambler import pyraminxScrambler
+    from pyTwistyScrambler import skewbScrambler
+    from pyTwistyScrambler import squareOneScrambler
 
     return [
         # --- Ed's puzzles ---
@@ -73,11 +74,11 @@ def _load_puzzles() -> list[Puzzle]:
         Puzzle("5x5", "5x5x5", s5.get_WCA_scramble),
         Puzzle("6x6", "6x6x6", s6.get_WCA_scramble),
         Puzzle("7x7", "7x7x7", s7.get_WCA_scramble),
-        Puzzle("pyra", "Pyraminx", pyra.get_WCA_scramble),
-        Puzzle("skewb", "Skewb", skewb.get_WCA_scramble),
-        Puzzle("mega", "Megaminx", mega.get_WCA_scramble),
-        Puzzle("sq1", "Square-1", sq1.get_WCA_scramble),
-        Puzzle("clock", "Clock", clock.get_WCA_scramble),
+        Puzzle("pyra", "Pyraminx", pyraminxScrambler.get_WCA_scramble),
+        Puzzle("skewb", "Skewb", skewbScrambler.get_WCA_scramble),
+        Puzzle("mega", "Megaminx", megaminxScrambler.get_WCA_scramble),
+        Puzzle("sq1", "Square-1", squareOneScrambler.get_WCA_scramble),
+        Puzzle("clock", "Clock", clockScrambler.get_WCA_scramble),
     ]
 
 
