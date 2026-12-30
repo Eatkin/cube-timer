@@ -117,8 +117,12 @@ def _draw_timer(stdscr, state: dict) -> None:
 
     center(stdscr, 0, _header(state["puzzle"], state["training"]), curses.A_BOLD)
 
-    # Scramble
-    lines = wrap_words(state["scramble"], w - 4)
+    # Scramble (relays have one line per event)
+    lines = [
+        line
+        for scramble in state["scramble"].split("\n")
+        for line in wrap_words(scramble, w - 4)
+    ]
     for i, line in enumerate(lines):
         center(stdscr, 2 + i, line)
 

@@ -28,9 +28,14 @@ class TrainingMode:
     scramble_fn: Callable[[], str]
 
 
+def _relay_scramble(events: list[tuple[str, Callable[[], str]]]) -> str:
+    """Scrambles for a multi-puzzle relay, one labelled line per event."""
+    return "\n".join(f"{label}: {scramble_fn()}" for label, scramble_fn in events)
+
+
 def _load_puzzles() -> list[Puzzle]:
     """
-    Ordered list of puzzles. Ed's puzzles first, then full WCA roster.
+    Ordered list of puzzles. Ed's puzzles first, then the rest of the WCA roster.
     mirror cube is a 3x3 alias.
     """
     import pyTwistyScrambler.scrambler222 as s2
@@ -45,20 +50,21 @@ def _load_puzzles() -> list[Puzzle]:
     from pyTwistyScrambler import skewbScrambler
     from pyTwistyScrambler import squareOneScrambler
 
+    # Mini Guildford cut down to the puzzles Ed owns (only one 3x3, so no OH)
+    micro_guildford = [
+        ("2x2", s2.get_WCA_scramble),
+        ("3x3", s3.get_WCA_scramble),
+        ("4x4", s4.get_WCA_scramble),
+        ("Clock", clockScrambler.get_WCA_scramble),
+    ]
+
     return [
-        # --- Ed's puzzles ---
+        # --- Ed's puzzles, main events first ---
         Puzzle("3x3", "3x3x3", s3.get_WCA_scramble),
+        Puzzle("2x2", "2x2x2", s2.get_WCA_scramble),
         Puzzle("4x4", "4x4x4", s4.get_WCA_scramble),
-        Puzzle("3x3-feet", "3x3x3 (Feet)", s3.get_WCA_scramble),
-        Puzzle("3x3-colour-neutral", "3x3x3 (Colour neutral)", s3.get_WCA_scramble),
+        Puzzle("clock", "Clock", clockScrambler.get_WCA_scramble),
         Puzzle("3x3-one-hand", "3x3x3 (One Handed)", s3.get_WCA_scramble),
-        Puzzle(
-            "3x3-no-pressure",
-            "3x3x3 (No Pressure)",
-            s3.get_WCA_scramble,
-            hide_by_default=True,
-        ),
-        Puzzle("mirror", "Mirror Cube (3x3)", s3.get_WCA_scramble),
         Puzzle("3bld", "3x3x3 Blindfolded (Full)", s3.get_3BLD_scramble, blind=True),
         Puzzle(
             "3bld-edges", "3x3x3 Blindfolded (Edges)", s3.get_edges_scramble, blind=True
@@ -69,8 +75,21 @@ def _load_puzzles() -> list[Puzzle]:
             s3.get_corners_scramble,
             blind=True,
         ),
-        # --- full WCA roster ---
-        Puzzle("2x2", "2x2x2", s2.get_WCA_scramble),
+        Puzzle("3x3-feet", "3x3x3 (Feet)", s3.get_WCA_scramble),
+        Puzzle(
+            "micro-guildford",
+            "Micro Guildford (2x2, 3x3, 4x4, Clock)",
+            lambda: _relay_scramble(micro_guildford),
+        ),
+        Puzzle("mirror", "Mirror Cube (3x3)", s3.get_WCA_scramble),
+        Puzzle(
+            "3x3-no-pressure",
+            "3x3x3 (No Pressure)",
+            s3.get_WCA_scramble,
+            hide_by_default=True,
+        ),
+        Puzzle("3x3-colour-neutral", "3x3x3 (Colour neutral)", s3.get_WCA_scramble),
+        # --- rest of the WCA roster ---
         Puzzle("5x5", "5x5x5", s5.get_WCA_scramble),
         Puzzle("6x6", "6x6x6", s6.get_WCA_scramble),
         Puzzle("7x7", "7x7x7", s7.get_WCA_scramble),
@@ -78,7 +97,6 @@ def _load_puzzles() -> list[Puzzle]:
         Puzzle("skewb", "Skewb", skewbScrambler.get_WCA_scramble),
         Puzzle("mega", "Megaminx", megaminxScrambler.get_WCA_scramble),
         Puzzle("sq1", "Square-1", squareOneScrambler.get_WCA_scramble),
-        Puzzle("clock", "Clock", clockScrambler.get_WCA_scramble),
     ]
 
 
